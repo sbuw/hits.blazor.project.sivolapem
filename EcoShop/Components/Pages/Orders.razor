@@ -1,0 +1,21 @@
+@page "/orders"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@inject EcoShop.Data.Interfaces.IOrderService OrderService
+@inject AuthenticationStateProvider Auth
+
+<PageTitle>Мои заказы — EcoShop</PageTitle><h1>Мои заказы</h1>
+@if (orders is null) { <div class="spinner-border text-success" role="status"></div> } 
+else if (orders.Count == 0) { <div class="alert alert-info">Заказов пока нет.</div> } 
+else { <div class="list-group">
+	@foreach (var order in orders) 
+	{
+		<NavLink class="list-group-item list-group-item-action" href="@($"order/{order.Id}")"><strong>Заказ от @order.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</strong><span class="badge bg-success float-end">@order.Status</span><div>@order.Total.ToString("N2") ₽ · @order.ItemsCount поз.</div></NavLink>}</div> 
+	}
+@code {
+	private IReadOnlyList<EcoShop.Data.OrderSummary>? orders; 
+	protected override async Task OnInitializedAsync() { 
+		var state = await Auth.GetAuthenticationStateAsync(); 
+		var id = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? ""; 
+		orders = await OrderService.GetForUserAsync(id); 
+	} 
+}

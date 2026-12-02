@@ -1,0 +1,12 @@
+@implements IDisposable
+@inject EcoShop.Data.Interfaces.ICartService Cart
+
+<span class="badge bg-success" aria-live="polite" aria-label="Товаров в корзине: @Count">@Count</span>
+
+@code {
+    private long Count => Cart.Items.Sum(item => (long)item.Quantity);
+    protected override void OnInitialized() => Cart.OnChange += OnChanged;
+    protected override Task OnAfterRenderAsync(bool firstRender) => firstRender ? Cart.RestoreAsync() : Task.CompletedTask;
+    private void OnChanged(object? sender, EventArgs args) => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Cart.OnChange -= OnChanged;
+}

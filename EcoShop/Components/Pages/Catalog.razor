@@ -1,0 +1,84 @@
+@page "/catalog"
+@using EcoShop.Data
+@using EcoShop.Components.Shared
+@inject EcoShop.Data.Interfaces.IProductService ProductService
+@using EcoShop.Data.Enums
+@implements IDisposable
+@inject EcoShop.Data.Interfaces.ICategoryService CategoryService
+
+<PageTitle>Каталог — EcoShop</PageTitle>
+<h1>Каталог экологичных товаров</h1>
+<div class="card border-0 shadow-sm mb-4"><div class="card-body"><div class="row g-3"><div class="col-md-5"><label class="form-label" for="search">Поиск</label><input id="search" class="form-control" @bind="search" @bind:event="oninput" @bind:after="SearchAsync" /></div><div class="col-md-3"><CategoryFilter Categories="categories" SelectedId="categoryId" SelectedIdChanged="CategoryChanged" /></div><div class="col-md-2"><label class="form-label" for="sort">Сортировка</label><select id="sort" class="form-select" @bind="sort" @bind:after="ReloadAsync"><option value="@ProductSort.Newest">Новинки</option><option value="@ProductSort.PriceAscending">Цена ↑</option><option value="@ProductSort.PriceDescending">Цена ↓</option><option value="@ProductSort.Rating">Рейтинг</option><option value="@ProductSort.Name">Название</option></select></div><div class="col-md-2 d-flex align-items-end"><div class="form-check"><input id="stock" class="form-check-input" type="checkbox" @bind="inStock" @bind:after="ReloadAsync" /><label class="form-check-label" for="stock">В наличии</label></div></div>
+<div class="col-sm-6 col-lg-3"><label class="form-label" for="min-price">Цена от, ₽</label><input id="min-price" type="number" min="0" class="form-control" @bind="_minPrice" @bind:after="ReloadAsync" /></div>
+<div class="col-sm-6 col-lg-3"><label class="form-label" for="max-price">Цена до, ₽</label><input id="max-price" type="number" min="0" class="form-control" @bind="_maxPrice" @bind:after="ReloadAsync" /></div>
+<div class="col-sm-6 col-lg-3"><label class="form-label" for="certificate">Сертификат</label><select id="certificate" class="form-select" @bind="_certificate" @bind:after="ReloadAsync"><option value="">Любой</option>@foreach (var certificate in Enum.GetValues<EcoCertificate>()) { <option value="@certificate">@(certificate == EcoCertificate.None ? "Без сертификата" : certificate.ToString())</option> }</select></div>
+<div class="col-sm-6 col-lg-3"><label class="form-label" for="min-rating">Рейтинг от</label><select id="min-rating" class="form-select" @bind="_minRating" @bind:after="ReloadAsync"><option value="">Любой</option>@for (var rating = 1; rating <= 5; rating++) { <option value="@rating">@rating</option> }</select></div>
+</div></div></div>
+@if (loading) { <div class="spinner-border text-success" role="status"><span class="visually-hidden">Загрузка...</span></div> }
+else if (result is null || result.Items.Count == 0) { <div class="alert alert-info">Ничего не найдено.</div> }
+else { <div class="row g-3">@foreach (var product in result.Items) { <div class="col-12 col-sm-6 col-lg-4 col-xl-3"><ProductCard Product="product" /></div>}</div><nav class="mt-4" aria-label="Пагинация"><ul class="pagination">@for (var page = 1; page <= result.TotalPages; page++) { var current = page; <li class="page-item @(current == result.Page ? "active" : "")"><button class="page-link" @onclick="() => GoToPage(current)">@current</button></li> }</ul></nav> }
+
+@code {
+    private string search = ""; 
+    private bool inStock; private Guid? categoryId; 
+    private ProductSort sort = ProductSort.Newest; 
+    private bool loading; 
+    private PagedResult<ProductListItem>? result; 
+    private IReadOnlyList<EcoShop.Data.Entities.Category> categories = [];
+    [SupplyParameterFromQuery(Name = "q")] public string? Query { get; set; }
+    [SupplyParameterFromQuery(Name = "category")] public Guid? Category { get; set; }
+    private decimal? _minPrice, _maxPrice;
+    private EcoCertificate? _certificate;
+    private int? _minRating;
+    private CancellationTokenSource? _request;
+    private bool _disposed;
+
+    protected override async Task OnInitializedAsync() => categories = await CategoryService.GetAllAsync();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        search = Query ?? "";
+        categoryId = Category;
+        await ReloadAsync();
+    }
+
+    private Task ReloadAsync() => LoadAsync(1);
+    private Task SearchAsync() => LoadAsync(1, debounce: true);
+    private Task GoToPage(int page) => LoadAsync(page);
+    private Task CategoryChanged(Guid? id)
+    {
+        categoryId = id;
+        return ReloadAsync();
+    }
+
+    private async Task LoadAsync(int page, bool debounce = false)
+    {
+        if (_disposed) return;
+        _request?.Cancel();
+        using var request = new CancellationTokenSource();
+        _request = request;
+        loading = true;
+        try
+        {
+            if (debounce) await Task.Delay(TimeSpan.FromMilliseconds(300), request.Token);
+            var query = new ProductQuery(search, categoryId, _minPrice, _maxPrice, _certificate, inStock, _minRating, sort, page);
+            var response = await ProductService.SearchAsync(query, request.Token);
+            if (!request.IsCancellationRequested) result = response;
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(_request, request))
+            {
+                _request = null;
+                loading = false;
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _request?.Cancel();
+    }
+}

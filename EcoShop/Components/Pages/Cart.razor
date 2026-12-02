@@ -1,0 +1,30 @@
+@page "/cart"
+@using EcoShop.Data
+@inject EcoShop.Data.Interfaces.ICartService CartService
+
+<PageTitle>Корзина — EcoShop</PageTitle>
+<h1>Корзина</h1>
+@if (_error is not null) { <p class="alert alert-warning" role="alert">@_error</p> }
+@if (CartService.Items.Count == 0) { <div class="alert alert-info">Корзина пуста. <NavLink href="catalog">Перейти в каталог</NavLink></div> }
+else { <div class="list-group mb-3">@foreach (var item in CartService.Items) { <div class="list-group-item d-flex justify-content-between align-items-center"><div><strong>@item.ProductName</strong><div>@item.UnitPrice.ToString("N2") ₽ × <label class="visually-hidden" for="qty-@item.ProductId">Количество @item.ProductName</label><input id="qty-@item.ProductId" class="form-control d-inline-block quantity-input" type="number" min="1" value="@item.Quantity" @onchange="e => SetQuantity(item.ProductId, e)" /> = @item.LineTotal.ToString("N2") ₽</div></div><button class="btn btn-outline-danger btn-sm" aria-label="Удалить @item.ProductName" @onclick="() => Remove(item.ProductId)">Удалить</button></div>}</div><div class="progress mb-2" role="progressbar" aria-label="До бесплатной доставки"><div class="progress-bar bg-success" style="width:@FreeDeliveryPercent%"></div></div><p class="text-muted">@(CartService.Total >= DeliveryRules.FreeThreshold ? "Доставка бесплатна" : $"До бесплатной доставки: {(DeliveryRules.FreeThreshold - CartService.Total):N2} ₽")</p><div class="text-end"><h2>Итого: @CartService.Total.ToString("N2") ₽</h2><NavLink class="btn btn-success" href="checkout">Оформить заказ</NavLink></div> }
+@code {
+    private string? _error;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await CartService.RestoreAsync();
+        StateHasChanged();
+    }
+    private int FreeDeliveryPercent => (int)Math.Min(100, CartService.Total / DeliveryRules.FreeThreshold * 100);
+    private async Task Remove(Guid id) => await CartService.RemoveAsync(id);
+    private async Task SetQuantity(Guid id, ChangeEventArgs args)
+    {
+        _error = null;
+        try
+        {
+            if (!int.TryParse(args.Value?.ToString(), out var quantity)) throw new DomainException("Укажите целое количество.");
+            await CartService.SetQuantityAsync(id, quantity);
+        }
+        catch (DomainException exception) { _error = exception.Message; }
+    }
+}

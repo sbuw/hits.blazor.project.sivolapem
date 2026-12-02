@@ -1,0 +1,120 @@
+@page "/checkout"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using EcoShop.Data
+@using EcoShop.Data.Entities
+@inject EcoShop.Data.Interfaces.ICartService Cart
+@inject EcoShop.Data.Interfaces.IOrderService Orders
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider Auth
+
+<PageTitle>Оформление заказа — EcoShop</PageTitle>
+<h1>Оформление заказа</h1>
+@if (_error is not null) { <p class="alert alert-warning" role="alert">@_error</p> }
+@if (Cart.Items.Count == 0) { <p>Корзина пуста. <NavLink href="catalog">Перейти в каталог</NavLink></p> }
+else
+{
+    <div class="row g-4">
+        <div class="col-md-7">
+            <EditForm Model="_model" OnValidSubmit="SubmitAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+                <fieldset disabled="@(_busy || _initializing)">
+                    <label class="form-label" for="name">ФИО</label>
+                    <InputText id="name" class="form-control mb-3" autocomplete="name" @bind-Value="_model.Name" />
+                    <label class="form-label" for="phone">Телефон</label>
+                    <InputText id="phone" type="tel" class="form-control mb-3" autocomplete="tel" @bind-Value="_model.Phone" />
+                    <label class="form-label" for="address">Адрес доставки</label>
+                    <InputTextArea id="address" class="form-control mb-3" autocomplete="street-address" @bind-Value="_model.Address" />
+                    <label class="form-label" for="note">Комментарий (необязательно)</label>
+                    <InputTextArea id="note" class="form-control mb-3" @bind-Value="_model.Note" />
+                    <label class="form-label" for="promo">Промокод (необязательно)</label>
+                    <InputText id="promo" class="form-control mb-3" @bind-Value="_model.Promo" @bind-Value:after="QuoteAsync" />
+                    <button type="submit" class="btn btn-success">Подтвердить заказ</button>
+                </fieldset>
+            </EditForm>
+        </div>
+        <div class="col-md-5" aria-live="polite">
+            <h2 class="h5">Сводка</h2>
+            @if (_quote is { } quote)
+            {
+                <p>Товары: @quote.Subtotal.ToString("N2") ₽</p>
+                <p>Скидка: @quote.Discount.ToString("N2") ₽</p>
+                <p>Доставка: @quote.DeliveryFee.ToString("N2") ₽</p>
+                <strong>Итого: @quote.Total.ToString("N2") ₽</strong>
+            }
+            else if (_busy || _initializing) { <p>Расчёт стоимости…</p> }
+        </div>
+    </div>
+}
+
+@code {
+    private readonly CheckoutModel _model = new();
+    private Order? _quote;
+    private string? _userId, _error;
+    private bool _busy, _initializing = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (_userId is not null && await Orders.GetProfileAsync(_userId) is { } profile)
+        {
+            _model.Name = profile.Name;
+            _model.Phone = profile.Phone;
+            _model.Address = profile.Address;
+        }
+        _initializing = false;
+        await QuoteAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await Cart.RestoreAsync();
+        await QuoteAsync();
+        StateHasChanged();
+    }
+
+    private async Task QuoteAsync()
+    {
+        if (_userId is null || Cart.Items.Count == 0 || _busy) return;
+        _busy = true;
+        _error = null;
+        _quote = null;
+        try { _quote = await Orders.QuoteAsync(_userId, GetItems(), _model.Promo); }
+        catch (DomainException exception) { _error = exception.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_busy || _initializing || _userId is null) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var delivery = new DeliveryInput(_model.Name, _model.Phone, _model.Address, _model.Note);
+            var order = await Orders.CreateAsync(_userId, GetItems(), _model.Promo, delivery);
+            await Cart.ClearAsync();
+            Navigation.NavigateTo($"order/{order.Id}/success");
+        }
+        catch (DomainException exception) { _error = exception.Message; }
+        finally { _busy = false; }
+    }
+
+    private Dictionary<Guid, int> GetItems() => Cart.Items.ToDictionary(item => item.ProductId, item => item.Quantity);
+
+    private sealed class CheckoutModel
+    {
+        [Required(ErrorMessage = "Укажите ФИО."), StringLength(DeliveryRules.MaxNameLength, ErrorMessage = "Слишком длинное ФИО.")]
+        public string Name { get; set; } = "";
+        [Required(ErrorMessage = "Укажите телефон."), Phone(ErrorMessage = "Проверьте формат телефона."), StringLength(DeliveryRules.MaxPhoneLength, ErrorMessage = "Слишком длинный телефон.")]
+        public string Phone { get; set; } = "";
+        [Required(ErrorMessage = "Укажите адрес."), StringLength(DeliveryRules.MaxAddressLength, ErrorMessage = "Слишком длинный адрес.")]
+        public string Address { get; set; } = "";
+        [StringLength(DeliveryRules.MaxNoteLength, ErrorMessage = "Слишком длинный комментарий.")]
+        public string? Note { get; set; }
+        public string? Promo { get; set; }
+    }
+}

@@ -1,0 +1,12 @@
+@using System.ComponentModel.DataAnnotations
+@using EcoShop.Data
+@inject EcoShop.Data.Interfaces.IReviewService ReviewService
+<EditForm Model="model" OnValidSubmit="SubmitAsync"><DataAnnotationsValidator /><ValidationSummary /><div class="mb-3"><label class="form-label" id="rating-label">Оценка</label><RatingStars @bind-Value="model.Rating" Editable="true" /><ValidationMessage For="@(() => model.Rating)" /></div><div class="mb-3"><label class="form-label" for="comment">Комментарий</label><InputTextArea id="comment" class="form-control" @bind-Value="model.Comment" /><ValidationMessage For="@(() => model.Comment)" /></div><button class="btn btn-success" disabled="@submitting">Оставить отзыв</button>@if (error is not null) { <div class="alert alert-danger mt-2">@error</div> }</EditForm>
+@code {
+    [Parameter, EditorRequired] public Guid ProductId { get; set; }
+    [Parameter, EditorRequired] public string UserId { get; set; } = "";
+    [Parameter] public EventCallback Submitted { get; set; }
+    private readonly ReviewModel model = new(); private bool submitting; private string? error;
+    private async Task SubmitAsync() { submitting = true; error = null; try { await ReviewService.AddAsync(ProductId, UserId, model.Rating, model.Comment); model.Comment = ""; model.Rating = 5; await Submitted.InvokeAsync(); } catch (DomainException ex) { error = ex.Message; } finally { submitting = false; } }
+    private sealed class ReviewModel { [Range(1, 5, ErrorMessage = "Оценка от 1 до 5.")] public int Rating { get; set; } = 5; [StringLength(1000, ErrorMessage = "Не более 1000 символов.")] public string? Comment { get; set; } }
+}

@@ -1,0 +1,23 @@
+@using EcoShop.Data.Entities
+
+<label class="form-label" for="category-filter">Категория</label>
+<select id="category-filter" class="form-select" value="@SelectedId" @onchange="OnChanged">
+    <option value="">Все категории</option>
+    @foreach (var root in Categories.Where(category => category.ParentId is null))
+    {
+        <option value="@root.Id">@root.Name</option>
+        @foreach (var child in Categories.Where(category => category.ParentId == root.Id))
+        {
+            <option value="@child.Id">— @child.Name</option>
+        }
+    }
+</select>
+
+@code {
+    [Parameter] public IReadOnlyList<Category> Categories { get; set; } = [];
+    [Parameter] public Guid? SelectedId { get; set; }
+    [Parameter] public EventCallback<Guid?> SelectedIdChanged { get; set; }
+
+    private Task OnChanged(ChangeEventArgs args) =>
+        SelectedIdChanged.InvokeAsync(Guid.TryParse(args.Value?.ToString(), out var id) ? id : null);
+}

@@ -1,0 +1,42 @@
+@page "/order/{Id:guid}/success"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using System.Security.Claims
+@using EcoShop.Data.Entities
+@inject EcoShop.Data.Interfaces.IOrderService Orders
+@inject AuthenticationStateProvider Auth
+
+<PageTitle>Подтверждение заказа — EcoShop</PageTitle>
+@if (_loading)
+{
+    <div class="spinner-border text-success" role="status"><span class="visually-hidden">Загрузка…</span></div>
+}
+else if (_order is null)
+{
+    <h1>Заказ не найден</h1>
+    <NavLink href="orders">Мои заказы</NavLink>
+}
+else
+{
+    <div class="text-center py-5">
+        <h1>Спасибо за заказ!</h1>
+        <p>Номер заказа: <strong>@_order.Id</strong></p>
+        <NavLink class="btn btn-success" href="@($"order/{_order.Id}")">Посмотреть заказ</NavLink>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private Order? _order;
+    private bool _loading;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var id = Id;
+        _loading = true;
+        var userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var order = userId is null ? null : await Orders.GetByIdAsync(id, userId);
+        if (id != Id) return;
+        _order = order;
+        _loading = false;
+    }
+}

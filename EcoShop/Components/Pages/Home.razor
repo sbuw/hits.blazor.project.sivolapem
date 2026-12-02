@@ -1,0 +1,58 @@
+﻿@page "/"
+@using EcoShop.Components.Shared
+@using EcoShop.Data
+@using EcoShop.Data.Entities
+@using EcoShop.Data.Interfaces
+@inject IProductService Products
+@inject ICategoryService Categories
+
+<PageTitle>EcoShop — экологичный магазин</PageTitle>
+<section class="eco-hero rounded-4 p-4 p-md-5 mb-4">
+    <span class="badge bg-light text-success mb-3">Осознанный выбор каждый день</span>
+    <h1>Экотовары для повседневной жизни</h1>
+    <p class="lead">Продукты, косметика и товары для дома с заботой о природе.</p>
+    <NavLink class="btn btn-success btn-lg" href="catalog">Перейти в каталог</NavLink>
+</section>
+@if (_products is null)
+{
+    <div class="spinner-border text-success" role="status"><span class="visually-hidden">Загрузка…</span></div>
+}
+else
+{
+    <section class="mb-4" aria-labelledby="popular-categories">
+        <h2 id="popular-categories">Разделы каталога</h2>
+        <div class="d-flex flex-wrap gap-2">
+            @foreach (var category in _categories)
+            {
+                <NavLink class="btn btn-outline-success" href="@($"catalog?category={category.Id}")">@category.Name</NavLink>
+            }
+        </div>
+    </section>
+    <section aria-labelledby="top-products">
+        <h2 id="top-products">Товары с высоким рейтингом</h2>
+        @if (_products.Items.Count == 0)
+        {
+            <p>Пока нет товаров.</p>
+        }
+        else
+        {
+            <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 g-3">
+                @foreach (var product in _products.Items)
+                {
+                    <div class="col"><ProductCard Product="product" /></div>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private PagedResult<ProductListItem>? _products;
+    private Category[] _categories = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _categories = (await Categories.GetAllAsync()).Where(category => category.ParentId is null).ToArray();
+        _products = await Products.SearchAsync(new ProductQuery(Sort: ProductSort.Rating, PageSize: 6));
+    }
+}

@@ -1,0 +1,109 @@
+@page "/product/{Id:guid}"
+@using System.Security.Claims
+@using EcoShop.Data
+@using EcoShop.Data.Entities
+@using EcoShop.Components.Shared
+@inject EcoShop.Data.Interfaces.IProductService Products
+@inject EcoShop.Data.Interfaces.ICartService Cart
+@inject NavigationManager Navigation
+
+<PageTitle>@(_product?.Name ?? "Товар") — EcoShop</PageTitle>
+@if (_loading)
+{
+    <div class="spinner-border text-success" role="status"><span class="visually-hidden">Загрузка…</span></div>
+}
+else if (_product is not { } product)
+{
+    <h1>Товар не найден</h1>
+    <NavLink href="catalog">Вернуться в каталог</NavLink>
+}
+else
+{
+    <nav aria-label="Хлебные крошки">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><NavLink href="catalog">Каталог</NavLink></li>
+            <li class="breadcrumb-item"><NavLink href="@($"catalog?category={product.CategoryId}")">@product.Category.Name</NavLink></li>
+            <li class="breadcrumb-item active" aria-current="page">@product.Name</li>
+        </ol>
+    </nav>
+    <div class="row g-4">
+        <div class="col-md-5"><img src="@product.ImageUrl" class="img-fluid rounded-4 product-placeholder" alt="@product.Name" /></div>
+        <div class="col-md-7">
+            <h1>@product.Name</h1>
+            <p class="lead">@product.Description</p>
+            <p>@product.GetEcoDescription()</p>
+            <p>@product.GetStorageInfo()</p>
+            <RatingStars Rating="@product.AverageRating" /> <span>(@product.ReviewsCount)</span>
+            <p class="fs-4 fw-bold mt-3">@product.Price.ToString("N2") ₽</p>
+            <p>В наличии: @product.Stock</p>
+            @if (product.Stock > 0)
+            {
+                <label class="form-label" for="product-quantity">Количество</label>
+                <input id="product-quantity" class="form-control quantity-input mb-2" type="number" min="1" max="@product.Stock" @bind="_quantity" />
+            }
+            <button class="btn btn-success" disabled="@(product.Stock == 0)" @onclick="AddAsync">В корзину</button>
+            @if (_error is not null) { <p class="alert alert-warning mt-2" role="alert">@_error</p> }
+        </div>
+    </div>
+    <hr class="my-4" />
+    <h2>Отзывы</h2>
+    <table class="table align-middle">
+        <caption class="caption-top">Распределение оценок</caption>
+        <thead><tr><th scope="col">Звёзды</th><th scope="col">Доля</th><th scope="col">Отзывов</th></tr></thead>
+        <tbody>
+            @for (var rating = Review.MaxRating; rating >= Review.MinRating; rating--)
+            {
+                var count = product.Reviews.Count(review => review.Rating == rating);
+                var percent = product.ReviewsCount == 0 ? 0 : (int)Math.Round(100d * count / product.ReviewsCount);
+                <tr>
+                    <th scope="row">@rating</th>
+                    <td class="w-50"><div class="progress" title="@percent %"><div class="progress-bar eco-rating-bar" style="width:@(percent)%"></div></div><span class="visually-hidden">@percent %</span></td>
+                    <td>@count</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <ReviewList Reviews="@product.Reviews.OrderByDescending(review => review.CreatedAt).ToArray()" />
+    <AuthorizeView>
+        <Authorized>
+            @if (context.User.FindFirstValue(ClaimTypes.NameIdentifier) is { } userId)
+            {
+                <h3 class="h5 mt-4">Оставить отзыв</h3>
+                <ReviewForm @key="Id" ProductId="Id" UserId="@userId" Submitted="ReloadAsync" />
+            }
+        </Authorized>
+        <NotAuthorized><p><NavLink href="@($"Account/Login?ReturnUrl={Uri.EscapeDataString(Navigation.ToBaseRelativePath(Navigation.Uri))}")">Войдите</NavLink>, чтобы оставить отзыв.</p></NotAuthorized>
+    </AuthorizeView>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private Product? _product;
+    private int _quantity = 1;
+    private bool _loading;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _quantity = 1;
+        _error = null;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        var id = Id;
+        _loading = true;
+        var product = await Products.GetByIdAsync(id);
+        if (id != Id) return;
+        _product = product;
+        _loading = false;
+    }
+
+    private async Task AddAsync()
+    {
+        _error = null;
+        try { await Cart.AddAsync(Id, _quantity); }
+        catch (DomainException exception) { _error = exception.Message; }
+    }
+}
